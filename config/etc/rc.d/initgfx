@@ -465,7 +465,7 @@ do_initgfx()
 				 "Using ${fallback_driver} instead ..." >&2
 	write_fallback_cfg
 	cp -a "${path_tmp_rc_conf}" /etc/rc.conf
-	sysrc -x initgfx_kmods
+	sysrc -ix initgfx_kmods
 }
 
 run_rc_command "$1"
