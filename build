@@ -92,6 +92,7 @@ FONTPATHS_FILE="${XORG_CONF_D}/files.conf"
 UZIP_IMAGE="${WORKDIR}/uzip_image"
 UZIP_MNT="${WORKDIR}/uzip_mnt"
 DESTDIR="${WORKDIR}/mnt"
+VARDB_STAGE="${WORKDIR}/var.db.stage"
 TMP_IMAGE_NAME="${WORKDIR}/tmp_image.$$"
 TMP_BASE_DIR="${WORKDIR}/tmp_mnt.$$"
 
@@ -1016,13 +1017,15 @@ copy_system_files_to_dest_dir()
   chmod a=rwxt ${_DESTDIR}/tmp ${_DESTDIR}/var/tmp
   (cd "${_SRCDIR}/usr/home/nomad" && tar cfz - .) > \
     ${_DESTDIR}/usr/share/nomadbsd/home.nomad.tgz
+  stage_var_db "${_SRCDIR}" "${VARDB_STAGE}"
   if [ "${FILESYSTEM}" = "UFS" ]; then
-    (cd "${_SRCDIR}" && \
+    (cd "${VARDB_STAGE}" && \
       tar cfJ ${_DESTDIR}/usr/share/nomadbsd/var.db.tar.xz \
       var/db || bail)
   else
-    cp -a "${_SRCDIR}"/var/db/* ${_DESTDIR}/var/db/ || bail
+    cp -a "${VARDB_STAGE}"/var/db/* ${_DESTDIR}/var/db/ || bail
   fi
+  rm -rf "${VARDB_STAGE}"
   mkdir ${_DESTDIR}/usr.local.etc
   (cd "${_SRCDIR}/usr/local/etc" && tar cf - .) | \
       (cd ${_DESTDIR}/usr.local.etc && tar vpxf -) || bail
@@ -1038,6 +1041,24 @@ copy_system_files_to_dest_dir()
       bail "There are less than ${ROOTFS_MINFREE_MIB}M free on the root " \
            "filesystem. Increase BASESIZE."
   fi
+}
+
+#
+# Copies var/db to the staging dir and unregisters the FreeBSD-src*
+# packages there. /usr/src is not copied into the image, so pkg check
+# would flag the missing files and pkg upgrade would reinstall them.
+#
+stage_var_db()
+{
+  local _SRCDIR=$1 _STAGEDIR=$2
+
+  rm -rf "${_STAGEDIR}"
+  mkdir -p "${_STAGEDIR}/var" || bail
+  cp -a "${_SRCDIR}/var/db" "${_STAGEDIR}/var/" || bail
+  printf '%s\n' "PRAGMA foreign_keys=ON;" \
+    "DELETE FROM packages WHERE name LIKE 'FreeBSD-src%';" | \
+    pkg -o PKG_DBDIR="${_STAGEDIR}/var/db/pkg" shell || \
+    bail "Failed to unregister FreeBSD-src packages"
 }
 
 create_sysdirs_backup()
