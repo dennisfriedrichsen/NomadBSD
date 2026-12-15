@@ -32,9 +32,9 @@
 #
 # Nvidia
 #
-nvidia_latest_ids()
+nvidia_580_ids()
 {
-cat << nvidia_latest_ids_END
+cat << nvidia_580_ids_END
 NVIDIA RTX A6000
 NVIDIA RTX A5000
 NVIDIA RTX A4500
@@ -122,7 +122,7 @@ NVS 810
 Quadro Sync II
 Quadro Sync
 NVS 810
-nvidia_latest_ids_END
+nvidia_580_ids_END
 }
 
 nvidia_470_ids()

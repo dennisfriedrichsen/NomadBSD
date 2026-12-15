@@ -281,7 +281,7 @@ setup_nvidia()
 	[ "${vendor}" != "10de" ] && return 1
 	device_descr=$(echo "${descr}" | cut -d"'" -f 2)
 	driver=""
-	for d in latest 470 390 340; do
+	for d in 580 470 390 340; do
 		nvidia_${d}_ids | awk -v descr="${device_descr}" '
 			match(tolower(descr), tolower($0)) > 0 {
 				printf("%s ~ %s\n", descr, $0);
@@ -327,17 +327,22 @@ setup_nvidia()
 			ln -s "/nvidia/${dir}/$l" "${dir}/"
 		fi
 	done
-	tar -C "${srcdir}${dir}/.nvidia" -cf - . | tar -C "/nvidia/${dir}" -xf -
+	if [ -d "${srcdir}${dir}/.nvidia" ]; then
+		tar -C "${srcdir}${dir}/.nvidia" -cf - . | \
+			tar -C "/nvidia/${dir}" -xf -
+	fi
 	tar -C "${srcdir}${dir}" \
 		--exclude '.nvidia' -cf - . | tar -C "/nvidia/${dir}" -xf -
 
-	if [ ${driver} = "latest" ] || [ ${driver} -ge 390 ]; then
+	if [ ${driver} -ge 390 ]; then
 		kmods="${srcdir}/boot/modules/nvidia.ko"
 		kmods="${kmods} ${srcdir}/boot/modules/nvidia-modeset.ko"
 	else
 		# nvidia 340 or 304 driver needed
 		kmods="${srcdir}/boot/modules/nvidia.ko"
 	fi
+	# Let nvidia.ko find its GSP firmware modules (580 and later).
+	set_kldconfig_path "${srcdir}/boot/modules/nvidia.ko"
 	kldload ${kmods}
 	sysrc -f "${path_tmp_rc_conf}" initgfx_kmods="${kmods}"
 	nvidia_xorg_cfg > "${path_xorg_cfg}"

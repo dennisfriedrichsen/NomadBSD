@@ -29,6 +29,9 @@ modules     Build and install kernel modules from the "modules" directory
 
 nbsdupdate  Install nomadbsd-update.
 
+nvidia      Fetch the NVIDIA driver packages defined in build.cfg, and extract
+            them to /usr/local/nvidia/<version>
+
 pkgcfg      Set up configuration files and users required by installed
             software packages.
 

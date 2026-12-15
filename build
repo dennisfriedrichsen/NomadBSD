@@ -47,6 +47,9 @@
 #
 # modules     Build and install kernel modules from the "modules" directory
 #
+# nvidia      Fetch the NVIDIA driver packages, and extract them to
+#             /usr/local/nvidia/<version>.
+#
 # ports       Build and install all ports defined in build.cfg
 #
 # pkgs        Install all packages from pkg.list
@@ -406,31 +409,38 @@ update_base()
   pkg_base upgrade -y -r FreeBSD-base || bail
 }
 
+#
+# Fetch the driver and kernel module packages of each NVIDIA driver version
+# in NVIDIA_DRIVERS, and extract them to /usr/local/nvidia/<version>.
+# initgfx installs the matching driver at boot.
+#
 build_nvidia_drivers()
 {
-  local d v pkgname
+  local f v deps destdir
+  local pkgdir="${SYSDIR}/tmp/nvidia-pkgs"
 
-  mount_ports_tree
   mount_chroot_devfs
   for v in ${NVIDIA_DRIVERS}; do
-    if [ $v = "latest" ]; then
-      d="nvidia-driver"
-    else
-      d="nvidia-driver-$v"
-    fi
-    pkgname=$(cd "${PORTSTREE}/x11/$d" && make -VPKGNAME)
-    [ -f "${PKGDIR}/${pkgname}.pkg" ] && continue
-    install_nvidia_build_deps ${PORTSTREE}/x11/$d
-    chroot "${SYSDIR}" sh -c "cd /usr/ports/x11/$d && \
-      make BATCH=1 USE_PACKAGE_DEPENDS=1 UNAME_r="${RELEASE}" ${NVIDIA_BUILD_OPTS} \
-      clean package" || bail
-    mkdir -p "${SYSDIR}/usr/local/nvidia/$v" 2>/dev/null
-    cat "${SYSDIR}/usr/ports/x11/$d/work/pkg/${pkgname}.pkg" | \
-      (cd "${SYSDIR}/usr/local/nvidia/${v}" && tar xf -)
-    chroot "${SYSDIR}" sh -c "cd /usr/ports/x11/$d && make distclean"
-    deinstall_nvidia_build_deps ${PORTSTREE}/x11/$d
+    destdir="${SYSDIR}/usr/local/nvidia/$v"
+    [ -f "${destdir}/boot/modules/nvidia.ko" ] && continue
+    rm -rf "${pkgdir}" "${destdir}"
+    pkg -c "${SYSDIR}" fetch -y -o /tmp/nvidia-pkgs \
+      nvidia-driver-$v nvidia-kmod-$v || bail
+    mkdir -p "${destdir}"
+    for f in $(find "${pkgdir}" -name '*.pkg'); do
+      # Install the driver's dependencies, except for the kernel module.
+      deps=$(pkg query -F "$f" '%dn' | grep -v '^nvidia-kmod')
+      if [ -n "${deps}" ]; then
+        pkg -c "${SYSDIR}" install -y ${deps} || bail
+      fi
+      tar -xf "$f" -C "${destdir}" --exclude '+*' || bail
+    done
+    # initgfx only sets up the 64-bit libraries.
+    rm -rf "${destdir}/usr/local/lib32"
+    [ -f "${destdir}/boot/modules/nvidia.ko" ] || \
+      bail "nvidia-kmod-$v has no nvidia.ko"
   done
-  umount_ports_tree
+  rm -rf "${pkgdir}"
   umount_chroot_devfs
   mkdir -p "${SYSDIR}"/nvidia/usr/local/lib/xorg/modules/drivers
   mkdir -p "${SYSDIR}"/nvidia/usr/local/lib/xorg/modules/extensions
@@ -445,64 +455,15 @@ build_nvidia_drivers()
   done
 }
 
-install_nvidia_build_deps()
-{
-  local dep port_dir=$1
-  local deps=$(get_port_build_deps ${port_dir})
-  for dep in ${deps}; do
-    pkg -c "${SYSDIR}" info --exists ${dep} && continue
-    pkg -c "${SYSDIR}" install -y ${dep} || bail
-  done
-}
-
-deinstall_nvidia_build_deps()
-{
-  local port_dir=$1
-  local deps=$(get_port_build_deps_to_deinstall ${port_dir})
-  echo ${deps} | xargs -J% pkg -c "${SYSDIR}" delete -y %
-}
-
-get_port_build_deps_to_deinstall()
-{
-  local port_dir=$1
-  local dep="" deps=$(get_port_build_deps ${port_dir})
-  local dep_req_pkgs=""
-  local run_deps=$(get_port_run_deps ${port_dir})
-  local to_keep=$( (pkglist; echo ${PORTSLIST} ${run_deps}) | \
-                   linify | sort | uniq)
-  for dep in ${deps}; do
-    dep_req_pkgs=$(pkg -c "${SYSDIR}" query "%ro" ${dep} | sort | uniq)
-    intersect=$(echo ${dep_req_pkgs} ${to_keep} ${dep} | \
-                linify | sort | uniq -d)
-    [ -z "${intersect}" ] && echo ${dep}
-  done
-}
-
-get_port_build_deps()
-{
-  local dir port_dir=$1
-  for dir in $(make -C ${port_dir} build-depends-list); do
-    echo ${dir} | sed -E 's#(.*/)?([^\]+)/([^\]+)#\2/\3#'
-  done
-}
-
-get_port_run_deps() {
-  local dir port_dir=$1
-  for dir in $(make -C ${port_dir} run-depends-list); do
-    echo ${dir} | sed -E 's#(.*/)?([^\]+)/([^\]+)#\2/\3#'
-  done
-}
-
-linify()
-{
-  sed -E 's#[[:space:]]+#\n#g'
-}
-
 net_firmware_pkgs()
 {
-  # List all network firmware modules which do not contain NO_PACKAGE.
+  # List the package names of all network firmware ports which are not
+  # marked NO_PACKAGE. Skip metaports: their dependencies are subsets of
+  # the firmware packages, and conflict with them.
   find ${PORTSTREE}/net -d 1 -name "*firmware*" | while read p; do
-    grep -q NO_PACKAGE "$p/Makefile" || echo net/$(basename "$p")
+    grep -q NO_PACKAGE "$p/Makefile" && continue
+    grep -qE '^USES=.*metaport' "$p/Makefile" && continue
+    make -C "$p" -V PKGBASE
   done
 }
 
@@ -511,9 +472,17 @@ pkg_filter() {
   (while read x; do echo $x; done; ${exlst} 2>/dev/null) | sort -n | uniq -u
 }
 
+#
+# Print the package names of all ports in PKGLIST, and of the network
+# firmware. pkg matches an origin against all of a port's flavors, and even
+# other ports (www/lynx also matches ja-lynx), so install the package of the
+# port's default flavor by name.
+#
 pkglist()
 {
-  (cat ${PKGLIST}; net_firmware_pkgs) | pkg_filter
+  (while read o; do
+    make -C "${PORTSTREE}/$o" -V PKGBASE 2>/dev/null || echo "$o"
+  done < ${PKGLIST}; net_firmware_pkgs) | pkg_filter
 }
 
 install_packages()
@@ -584,37 +553,57 @@ delete_unneeded_files()
   rm -f "${SYSDIR}"/usr/local/share/applications/xfce4-about.desktop
 
   # Free 177M by removing the boost header files.
-  rm -rf "{SYSDIR}"/usr/local/include/boost
+  rm -rf "${SYSDIR}"/usr/local/include/boost
 
   delete_unneeded_llvm_files
   delete_docs
 }
 
 #
-# Preserve all llvm libraries required by other packages, and delete
+# Preserve the llvm libraries required by other packages, and delete
 # all other files from the llvm package.
 #
-# The mesa ports depend on llvm13 which, unfortunately, requires > 1 GB.
-# According to ldd only /usr/local/llvm13/lib/libLLVM-13.so are needed
-# by mesa-dri and mesa-gallium-xa. So we delete everything else from
-# the llvm package.
+# The mesa ports depend on llvm19 which, unfortunately, requires > 1.7 GB.
+# Other packages only need a few of its shared libraries: libLLVM (mesa)
+# and libclang/libclang-cpp (qt6-tools). We keep those and the ldconfig
+# hints file, and delete everything else from the llvm package.
 #
 delete_unneeded_llvm_files()
 {
-  local lib
-  local llvm_lib_paths
+  local lib llvm_pkg
   local tarfile="/tmp/saved.libs.$$.tar"
-  local llvm_libs=$(pkg -c ${SYSDIR} info -q -a --required-shlibs | \
-                    grep libLLVM | sort | uniq)
-  for lib in ${llvm_libs}; do
-    local pkg=$(pkg -c ${SYSDIR} shlib -q --provides ${lib})
-    local paths=$(pkg -c ${SYSDIR} info -q --list-files ${pkg} | grep ${lib})
-    tar -C ${SYSDIR} -rf ${tarfile} ".${paths}"
-    pkg -c ${SYSDIR} info -q --list-files ${pkg} | \
+  local required=$(mktemp -t nomadbsd) keep=$(mktemp -t nomadbsd)
+  local llvm_pkgs=$(pkg -c ${SYSDIR} info -q -a --required-shlibs | \
+                    grep '^libLLVM' | sort -u | while read lib; do
+                      pkg -c ${SYSDIR} shlib -q --provides ${lib}
+                    done | sort -u)
+  for llvm_pkg in ${llvm_pkgs}; do
+    # Shared libraries required by packages other than the llvm package
+    pkg -c ${SYSDIR} query -a '%n %B' | \
+      awk -v p=${llvm_pkg} '$1 != p { print $2 }' | sort -u > ${required}
+    pkg -c ${SYSDIR} query '%b' ${llvm_pkg} | grep -Fxf ${required} > ${keep}
+    pkg -c ${SYSDIR} info -q --list-files ${llvm_pkg} | \
+      awk -v keep=${keep} '
+        # Also keep files a library symlink may point to, e.g.
+        # libclang.so.19.1 -> libclang.so.19.1.7
+        BEGIN { while ((getline l < keep) > 0) libs[l] = 1 }
+        {
+          n = split($0, a, "/")
+          for (l in libs) {
+            if (a[n] == l || index(a[n], l ".") == 1) {
+              print "." $0
+              next
+            }
+          }
+        }
+        /\/libdata\/ldconfig\// { print "." $0 }
+      ' | tar -C ${SYSDIR} -cf ${tarfile} -T - || bail
+    pkg -c ${SYSDIR} info -q --list-files ${llvm_pkg} | \
       xargs -I % rm -f "${SYSDIR}/%"
-    tar -C ${SYSDIR} -xf ${tarfile}
+    tar -C ${SYSDIR} -xf ${tarfile} || bail
     rm -f ${tarfile}
   done
+  rm -f ${required} ${keep}
 }
 
 add_nomad_to_groups()
@@ -662,14 +651,11 @@ configure_sakura()
 
 configure_networkmgr()
 {
-  # Remove Networkmgr's netcardmgr script which messes with our auto-
-  # configured network interfaces in /etc/rc.conf.
-  rm -f "${SYSDIR}"/usr/local/bin/netcardmgr
   # Prevent execution of networkmgr's setup-nic script.
-  sed -i '' -E 's/^[::space::]*(.*action.*setup-nic.*)/#\1/g' \
+  sed -i '' -E 's/^[[:space:]]*(.*action.*setup-nic.*)/#\1/g' \
     "${SYSDIR}"/usr/local/etc/devd/networkmgr.conf
   # Prevent execution of networkmgr's auto-switch script.
-  sed -i '' -E 's/^[::space::]*(.*action.*auto-switch.*)/#\1/g' \
+  sed -i '' -E 's/^[[:space:]]*(.*action.*auto-switch.*)/#\1/g' \
     "${SYSDIR}"/usr/local/etc/devd/networkmgr.conf
 }
 
@@ -1542,6 +1528,7 @@ while [ $# -gt 0 ]; do
   dmconfig)   build_dmconfig;;
   chusr)      build_chusr;;
   modules)    build_modules;;
+  nvidia)     build_nvidia_drivers;;
   nbsdupdate) build_nomadbsd_update;;
   reset)      install_nomadbsd_reset;;
   unionfs)    build_unionfs;;
