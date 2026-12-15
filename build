@@ -337,14 +337,16 @@ define_font_paths()
   [ ! -d "${XORG_CONF_D}" ] && mkdir -p "${XORG_CONF_D}"
 
   for i in "${FONTSDIR}"/*; do
-    [ ! -d "$i" ] && continue
+    # The encodings dir has no fonts, and mkfontscale would delete its
+    # encodings.dir.
+    [ ! -d "$i" -o "${i##*/}" = "encodings" ] && continue
     mkfontscale "$i/"
     mkfontdir "$i/"
   done
   (echo "Section \"Files\""
   IFS=
   for i in "${FONTSDIR}"/*; do \
-    [ ! -d "$i" ] && continue
+    [ ! -d "$i" -o "${i##*/}" = "encodings" ] && continue
     n=$(head -1 "$i/fonts.scale")
     r="s#${SYSDIR}(/.*)\$#\\1#"
     i=$(echo $i | sed -E $r)
@@ -358,7 +360,7 @@ define_font_paths()
       fi
     fi
   done
-  echo ${ns} | while read i; do \
+  [ -n "${ns}" ] && echo ${ns} | while read i; do \
     echo "  FontPath \"$i\""
   done
   echo "EndSection") > "${FONTPATHS_FILE}"
