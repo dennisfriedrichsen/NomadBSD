@@ -113,7 +113,7 @@ sub mkdatapart {
 
 sub mkdatafs {
 	my $dev = "/dev/label/${main::datalabel}";
-	my $cmd = "newfs -j -t -E -U -O 1 -o time -b ${main::blksize} " .
+	my $cmd = "newfs -j -t -E -U -O 2 -o time -b ${main::blksize} " .
 		  "-f ${main::fragsize} -m 8 $dev";
 	mkdatapart();
 	status("Creating filesystem on $dev");
@@ -136,7 +136,7 @@ sub mkgelidata {
 	my $dev			= "/dev/label/${main::datalabel}";
 	my $geli_init	= "geli init -s 4096 -e AES-XTS -l 256 -J - $dev";
 	my $geli_attach	= "geli attach -j - $dev";
-	my $newfscmd	= "newfs -j -t -E -U -O 1 -o time -b ${main::blksize} -f " .
+	my $newfscmd	= "newfs -j -t -E -U -O 2 -o time -b ${main::blksize} -f " .
 					  "${main::fragsize} -m 8 ${dev}.eli";
 	status("Creating partition for /data");
 	mkdatapart();

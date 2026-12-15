@@ -841,7 +841,7 @@ create_ufs()
 
   dev=$1
   blksize=$((${FRAGSIZE} * 8))
-  newfs -t -E -U -O 1 -j -o time -b ${blksize} -f ${FRAGSIZE} \
+  newfs -t -E -U -O 2 -j -o time -b ${blksize} -f ${FRAGSIZE} \
       -m ${UFS_MINFREE} ${dev}|| bail
 }
 
@@ -967,7 +967,7 @@ build_uzip_image()
   rm -f "${UZIP_IMAGE}.img" > /dev/null 2>&1
   uzipsz=$(calculate_est_uzip_image_size "${SYSDIR}/usr/local")
   mddev=$(create_mddev ${UZIP_IMAGE}.img ${uzipsz})
-  newfs -O 1 -o space -m 0 -b ${blksize} -f ${FRAGSIZE} \
+  newfs -O 2 -o space -m 0 -b ${blksize} -f ${FRAGSIZE} \
       /dev/${mddev} || bail
   [ ! -d "${UZIP_MNT}" ] && mkdir "${UZIP_MNT}"
   mount /dev/${mddev} "${UZIP_MNT}" || bail
