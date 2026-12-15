@@ -35,6 +35,50 @@ On a non-FreeBSD dev machine, edits can only be checked statically
 Submodules under `src/` must be checked out (`git submodule update --init`);
 in this clone they are initialized.
 
+A full `./build clean all` takes about 70 minutes (mkuzip alone ~7), so run
+it in the background.
+
+After a build, check:
+- Free space on the image's root fs. `BASESIZE` must leave room for base
+  upgrades, which write to `/` (a kernel is ~90 MiB); 2160 MiB leaves ~330 MiB.
+- `pkg check -s -a` on the image should flag only `/boot/lua/drawer.lua`
+  (changed on purpose by `set_boot_menu_pos`).
+
+## Updating to a new FreeBSD release
+
+- Change `RELEASE` in `build.cfg` **and** the minor version hardcoded in
+  `BASE_REPO_URL` (`.../base_release_N`). The `base_release_N` repo appears
+  around the release announcement.
+- The legacy NVIDIA kmods (`NVIDIA_DRIVERS`, from quarterly) may be built
+  for the previous minor's OSVERSION; check that they still load.
+- pkg 3-way merges only files in a package's `config` list. Overlay files
+  that pkgbase owns as config (`ttys`, `login.conf`, `sysctl.conf`,
+  `syslog.conf`, `crontab`, `device.hints`, `/root/.profile`, `/root/.cshrc`,
+  most base rc.d scripts) must stay minimal diffs over the stock versions;
+  rebase them onto the new stock files. `/boot/lua/*.lua` is **not** config:
+  put loader menu changes in `config/boot/lua/local.lua`, not in copies of
+  the stock files.
+- Don't override base files wholesale (`rc.subr`, `rc.shutdown`, `rc.d/geli`,
+  `rc.d/ipfw` overrides were removed for this reason).
+- `modules/fusefs2/prepare` applies `fusefs2.diff` to the installed
+  `sys/fs/fuse`; a source change that breaks the patch fails the build.
+
+## Releasing
+
+- Tag with an annotated tag (e.g. `20261215-beta1`), then `sudo ./release`.
+  It writes `.img`, `.img.lzma`, `.manifest` and `.sha256` files; the image
+  name comes from the tag.
+- The `.lzma` exceeds GitHub's 2 GiB asset limit, so GitHub releases carry
+  notes only.
+
+## Testing in a VM
+
+- BIOS: QEMU q35 with `-rtc base=utc`. UEFI: QEMU with
+  `edk2-x86_64-code.fd` and `-vga std` (falls back to scfb).
+- VM-only quirks, not image bugs: QEMU usb-tablet pointer stuck at 0,0
+  (libinput treats it as relative), X on ttyv3, dsbmixer errors without a
+  sound device, bhyve RTC in localtime (clock off by the UTC offset).
+
 ## Layout
 
 - `build` — the whole build pipeline (~1600 lines of sh). `all()` runs
@@ -98,6 +142,17 @@ in this clone they are initialized.
   rc.d scripts follow FreeBSD style with tabs.
 - New rc.d scripts need the `PROVIDE/REQUIRE/BEFORE` header and an
   `*_enable` entry in `config/etc/rc.conf` if enabled by default.
+- Trim package files with `FILES_IGNORE_GLOB` in
+  `config/usr/local/etc/pkg.conf`, not by deleting them after install: ignored
+  files are never registered, so `pkg upgrade` doesn't restore them. No
+  comments inside the UCL array (parse error). The llvm patterns are generated
+  at build time by `ignore_unneeded_llvm_files`.
+- Deliberately dropped; don't reintroduce: a custom kernel (GENERIC gets
+  fixes via `pkg upgrade`, kmods are built against it), `pkg lock` on kmods
+  (blocks fixes, breaks minor upgrades), UFS1 (spurious fsck with SU+J,
+  2038 limit; use `newfs -O 2`).
+- `unionfs-fuse` is the static `nomadbsd/unionfs-fuse` fork in `/usr/bin`
+  (it mounts `/usr/local`); the fuse3 port is not a drop-in replacement.
 - Files carry the BSD 2-clause license header of "The NomadBSD Project".
 - Commit messages upstream are short, imperative, one line
   (e.g. "Load cpuctl module").
