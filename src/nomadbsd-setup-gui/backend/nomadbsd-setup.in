@@ -845,8 +845,6 @@ sub commit {
 	system("touch /etc/wpa_supplicant.conf");
 	status("Regenerating font cache");
 	system("/usr/local/bin/fc-cache -sfr");
-	status("Locking kernel module packages");
-	system("pkg lock -y -g '*-kmod'");
 	unlink($path_vesa_cfg);
 	unlink($path_scfb_cfg);
 	if (-l "/usr/local") {
