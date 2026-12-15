@@ -531,79 +531,129 @@ post_pkg_config()
   add_nomad_to_groups cups webcamd
 
   define_font_paths
-  delete_unneeded_files
+  ignore_unneeded_llvm_files
   disable_suspend
 
   configure_dsbmd
   configure_sakura
-  configure_networkmgr
   configure_cupsd
 }
 
-delete_unneeded_files()
-{
-  # Remove tesserac-data which uses ~1G.
-  rm -rf "${SYSDIR}"/usr/local/share/tessdata/*
-
-  # Remove desktop files for LXDE and Xfce preferred applications
-  rm -f "${SYSDIR}"/usr/local/share/applications/exo-*.desktop
-  rm -f "${SYSDIR}"/usr/local/share/applications/libfm-pref-apps.desktop
-
-  # Remove useless Xfce desktop file
-  rm -f "${SYSDIR}"/usr/local/share/applications/xfce4-about.desktop
-
-  # Free 177M by removing the boost header files.
-  rm -rf "${SYSDIR}"/usr/local/include/boost
-
-  delete_unneeded_llvm_files
-  delete_docs
-}
-
 #
-# Preserve the llvm libraries required by other packages, and delete
-# all other files from the llvm package.
+# Make pkg(8) skip the llvm files no other package needs.
 #
 # The mesa ports depend on llvm19 which, unfortunately, requires > 1.7 GB.
 # Other packages only need a few of its shared libraries: libLLVM (mesa)
 # and libclang/libclang-cpp (qt6-tools). We keep those and the ldconfig
-# hints file, and delete everything else from the llvm package.
+# hints file. For all other files we add patterns to FILES_IGNORE_GLOB in
+# pkg.conf, and reinstall the package. This way pkg(8) neither installs nor
+# registers them, also when the package gets upgraded on the flash drive.
 #
-delete_unneeded_llvm_files()
+ignore_unneeded_llvm_files()
 {
-  local lib llvm_pkg
-  local tarfile="/tmp/saved.libs.$$.tar"
+  local lib llvm_pkg pkgfile
+  local pkgconf="${SYSDIR}/usr/local/etc/pkg.conf"
   local required=$(mktemp -t nomadbsd) keep=$(mktemp -t nomadbsd)
+  local globs=$(mktemp -t nomadbsd)
   local llvm_pkgs=$(pkg -c ${SYSDIR} info -q -a --required-shlibs | \
                     grep '^libLLVM' | sort -u | while read lib; do
                       pkg -c ${SYSDIR} shlib -q --provides ${lib}
                     done | sort -u)
+  # Start from the pkg.conf in config/, so that the stage can be rerun.
+  cp config/usr/local/etc/pkg.conf "${pkgconf}" || bail
   for llvm_pkg in ${llvm_pkgs}; do
     # Shared libraries required by packages other than the llvm package
     pkg -c ${SYSDIR} query -a '%n %B' | \
       awk -v p=${llvm_pkg} '$1 != p { print $2 }' | sort -u > ${required}
     pkg -c ${SYSDIR} query '%b' ${llvm_pkg} | grep -Fxf ${required} > ${keep}
-    pkg -c ${SYSDIR} info -q --list-files ${llvm_pkg} | \
-      awk -v keep=${keep} '
-        # Also keep files a library symlink may point to, e.g.
-        # libclang.so.19.1 -> libclang.so.19.1.7
-        BEGIN { while ((getline l < keep) > 0) libs[l] = 1 }
-        {
-          n = split($0, a, "/")
-          for (l in libs) {
-            if (a[n] == l || index(a[n], l ".") == 1) {
-              print "." $0
-              next
-            }
-          }
+    # Get the file list from the package file, since the installed package
+    # might already lack the ignored files.
+    pkg -c ${SYSDIR} fetch -y ${llvm_pkg} || bail
+    pkgfile="${SYSDIR}$(pkg -c ${SYSDIR} config PKG_CACHEDIR)/$(pkg -c ${SYSDIR} query '%n-%v' ${llvm_pkg}).pkg"
+    pkg query -F "${pkgfile}" '%Fp' | awk -v keep=${keep} \
+      -v pkg=$(pkg -c ${SYSDIR} query '%n' ${llvm_pkg}) '
+      # Also keep files a library symlink may point to, e.g.
+      # libclang.so.19.1 -> libclang.so.19.1.7
+      BEGIN {
+        while ((getline l < keep) > 0)
+          libs[l] = 1
+        prefix = "/usr/local/" pkg "/"
+      }
+      function is_kept(path,    n, a, l) {
+        if (path ~ /\/libdata\/ldconfig\//)
+          return 1
+        n = split(path, a, "/")
+        for (l in libs) {
+          if (a[n] == l || index(a[n], l ".") == 1)
+            return 1
         }
-        /\/libdata\/ldconfig\// { print "." $0 }
-      ' | tar -C ${SYSDIR} -cf ${tarfile} -T - || bail
-    pkg -c ${SYSDIR} info -q --list-files ${llvm_pkg} | \
-      xargs -I % rm -f "${SYSDIR}/%"
-    tar -C ${SYSDIR} -xf ${tarfile} || bail
-    rm -f ${tarfile}
+        return 0
+      }
+      {
+        if ($0 ~ /[][*?\\"]/) {
+          print "Unexpected character in " $0 > "/dev/stderr"
+          exit 1
+        }
+        if (is_kept($0)) {
+          # Directories under the prefix that contain kept files, and
+          # the extensions of the kept files below them
+          ext = match($0, /\.[a-z]+$/) ? substr($0, RSTART) : ""
+          d = $0
+          while (sub(/\/[^\/]*$/, "", d) && index(d "/", prefix) == 1) {
+            keptdirs[d] = 1
+            keptexts[d, ext] = 1
+          }
+        } else
+          ignored[$0] = 1
+      }
+      END {
+        for (f in ignored) {
+          # Covered by the doc patterns in pkg.conf
+          if (index(f, "/usr/local/share/doc/") == 1)
+            continue
+          if (index(f, prefix) != 1) {
+            print f
+            continue
+          }
+          # Use the topmost directory below the prefix without kept files.
+          d = f
+          top = ""
+          while (sub(/\/[^\/]*$/, "", d) && index(d "/", prefix) == 1 &&
+                 d "/" != prefix) {
+            if (!(d in keptdirs))
+              top = d
+          }
+          if (top != "") {
+            print top "/*"
+            continue
+          }
+          # In a directory with kept files, use "dir/*.ext" if no kept
+          # file below it has that extension (e.g. static libraries).
+          d = f
+          sub(/\/[^\/]*$/, "", d)
+          if (match(f, /\.[a-z]+$/) && !((d, substr(f, RSTART)) in keptexts))
+            print d "/*" substr(f, RSTART)
+          else
+            print f
+        }
+      }' >> ${globs} || bail "Failed to compute the ignored ${llvm_pkg} files"
   done
-  rm -f ${required} ${keep}
+  # Insert the patterns before the closing bracket of FILES_IGNORE_GLOB.
+  sort -u ${globs} | awk -v globs=/dev/stdin '
+    /^FILES_IGNORE_GLOB:/ { inglob = 1 }
+    inglob && /^]/ {
+      while ((getline g < globs) > 0)
+        printf("  \"%s\",\n", g)
+      inglob = 0
+    }
+    { print }' "${pkgconf}" > "${pkgconf}.tmp" || bail
+  mv "${pkgconf}.tmp" "${pkgconf}" || bail
+  mount_chroot_devfs
+  for llvm_pkg in ${llvm_pkgs}; do
+    pkg -c ${SYSDIR} install -f -y -U ${llvm_pkg} || bail
+  done
+  umount_chroot_devfs
+  rm -f ${required} ${keep} ${globs}
 }
 
 add_nomad_to_groups()
@@ -613,18 +663,6 @@ add_nomad_to_groups()
       bail "Could not add user nomad to group $1"
     shift
   done
-}
-
-delete_docs()
-{
-  # Delete most of the doc files under /usr/local/share/doc
-  # This frees approx. 280M
-  find "${SYSDIR}"/usr/local/share/doc -type d -depth 1 \
-    \! \( -name "fish" -o -name "neomutt" -o -name "cups" \) \
-    -exec rm -rf '{}' \;
-
-  # Free ~ 68M
-  rm -rf "${SYSDIR}"/usr/local/share/gtk-doc
 }
 
 disable_suspend()
@@ -647,16 +685,6 @@ configure_sakura()
   # Use the Papirus terminal icon as default icon for Sakura
   cp "${SYSDIR}"/usr/local/share/icons/Papirus/48x48/apps/utilities-terminal.svg \
      "${SYSDIR}"/usr/local/share/pixmaps/terminal.svg
-}
-
-configure_networkmgr()
-{
-  # Prevent execution of networkmgr's setup-nic script.
-  sed -i '' -E 's/^[[:space:]]*(.*action.*setup-nic.*)/#\1/g' \
-    "${SYSDIR}"/usr/local/etc/devd/networkmgr.conf
-  # Prevent execution of networkmgr's auto-switch script.
-  sed -i '' -E 's/^[[:space:]]*(.*action.*auto-switch.*)/#\1/g' \
-    "${SYSDIR}"/usr/local/etc/devd/networkmgr.conf
 }
 
 configure_cupsd()
