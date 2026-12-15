@@ -16,16 +16,17 @@ Visit http://nomadbsd.org to download the recent image.
 
 ### Requirements for Running NomadBSD
 * A flash drive with a size of at least 5 GB.
-* A (amd64/i386) system with a 1.2 GHz CPU and 1 GB of RAM (2 GB when using ZFS)
+* An amd64 system with a 1.2 GHz CPU and 1 GB of RAM (2 GB when using ZFS)
 should be able to run NomadBSD decently.
 
 ## Building the Image
 ### Requirements for Building the Image
-* A recent FreeBSD system with approx. 30 GB free disk space.
-* The build machine's major FreeBSD version must be greater or equal the base system's
-major version of the image you want to build.
-* A recent ports tree.
-* The packages x11-fonts/mkfontscale, and textproc/markdown must be installed.
+* A FreeBSD 15 (amd64) system with approx. 30 GB free disk space. The base
+system of the image is installed from the FreeBSD-base (pkgbase) repository,
+verified with the host's `/usr/share/keys/pkgbase-15` keys.
+* A recent ports tree in `/usr/ports`.
+* The packages x11-fonts/mkfontscale, textproc/markdown, and devel/git must be
+installed.
 
 ### Cloning the Repository
 ~~~ csh
@@ -44,9 +45,9 @@ as root before the first build. Otherwise the build script can't correctly
 generate the image name.
 
 #### Building
-By default, the build script builds a 64-bit (amd64) image. For a 32-bit (i386)
-image, or a Mac image set `ARCH=i386` or `ARCH=mac` accordingly in `build.cfg`.
-ARCH can also be defined via the `-a` option.
+By default, the build script builds a 64-bit (amd64) image. For a Mac image
+set `ARCH=mac` in `build.cfg`, or use the `-a` option. FreeBSD 15 has no i386
+support, so there is no i386 image.
 
 NomadBSD can be build with UFS (default), and ZFS as file system. The file
 system can be defined via `FILESYSTEM` in `build.cfg`, or via the `-f`

@@ -24,10 +24,20 @@ xrdb /usr/share/nomadbsd-setup/Xresources
 # Enable tapping on touchpad
 /usr/bin/enable_tapping
 
+# Start the window manager first, so that it gives the setup window the
+# keyboard focus when it appears.
+xfwm4 &
+wmpid=$!
+n=0
+while [ $n -lt 100 ] && \
+    ! xprop -root _NET_SUPPORTING_WM_CHECK 2>/dev/null | grep -q 'window id'; do
+	n=$((n + 1))
+	sleep 0.1
+done
 /usr/bin/nomadbsd-setup-gui&
 # On some laptops X is started with brightness set to 0.
 # Increase it to 90
 backlight 90
 
-exec xfwm4
+wait ${wmpid}
 

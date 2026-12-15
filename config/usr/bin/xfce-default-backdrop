@@ -1,0 +1,25 @@
+#!/bin/sh
+#
+# Set NomadBSD's default wallpaper on each connected monitor which has no
+# Xfce backdrop configured yet, or one of Xfce's stock wallpapers. xfdesktop
+# stores backdrops per monitor (connector) name, so they can't be predefined
+# in the user's xfce4-desktop.xml. Without RandR outputs (e.g. scfb), the
+# monitor is called "default".
+#
+image="/usr/local/share/backgrounds/nomadbsd/default.jpg"
+
+monitors=$(xrandr --listmonitors 2>/dev/null | awk 'NR > 1 { print $NF }')
+for m in ${monitors:-default}; do
+	prop="/backdrop/screen0/monitor${m}/workspace0"
+	cur=$(xfconf-query -c xfce4-desktop -p "${prop}/last-image" 2>/dev/null)
+	case "${cur}" in
+	""|/usr/local/share/backgrounds/xfce/*)
+		;;
+	*)
+		continue
+		;;
+	esac
+	xfconf-query -c xfce4-desktop -p "${prop}/image-style" -n -t int -s 5
+	xfconf-query -c xfce4-desktop -p "${prop}/last-image" -n -t string \
+		-s "${image}"
+done

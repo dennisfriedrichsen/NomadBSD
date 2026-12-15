@@ -1,0 +1,8 @@
+[Desktop Entry]
+Name=Default backdrop
+Comment=Set NomadBSD's default wallpaper on new monitors
+Type=Application
+Exec=/usr/bin/xfce-default-backdrop
+OnlyShowIn=XFCE;
+Terminal=false
+NoDisplay=true

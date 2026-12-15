@@ -1,0 +1,4 @@
+#!/bin/sh
+# Copy the fusefs sources of the base system and apply our patch.
+cp /usr/src/sys/fs/fuse/*.[ch] . || exit 1
+patch -s < fusefs2.diff

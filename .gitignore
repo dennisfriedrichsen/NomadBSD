@@ -1,0 +1,8 @@
+# Build state and output
+/work/
+/.failed-stage
+/.prev_build.cfg
+/nomadbsd-*.img
+/nomadbsd-*.img.lzma
+/nomadbsd-*.sha256
+/nomadbsd-*.manifest

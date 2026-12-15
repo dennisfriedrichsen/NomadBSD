@@ -29,8 +29,9 @@
 # PROVIDE: mount_uzip
 # BEFORE: ldconfig NETWORKING
 # REQUIRE: FILESYSTEMS
+# KEYWORD: shutdown
 
-. /etc/rc.subr 
+. /etc/rc.subr
 name=mount_uzip
 start_cmd=do_mount_uzip
 stop_cmd=do_unmount
@@ -71,7 +72,6 @@ do_mount_uzip()
 		while [ true ]; do
 			for i in ${spinner}; do
 				printf "\r"
-				# Use the alias'd echo from rc.subr
 				echo -n "Mounting uzip image [$i]"
 				sleep 0.2
 			done

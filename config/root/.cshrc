@@ -1,4 +1,3 @@
-# $FreeBSD: stable/11/share/skel/dot.cshrc 278616 2015-02-12 05:35:00Z cperciva $
 #
 # .cshrc - csh resource script, read at beginning of execution by each shell
 #
@@ -14,14 +13,17 @@ alias lf	ls -FA
 alias ll	ls -lAF
 alias rm	rm -i
 
-# These are normally set through /etc/login.conf.  You may override them here
-# if wanted.
-# set path = (/sbin /bin /usr/sbin /usr/bin /usr/local/sbin /usr/local/bin $HOME/bin)
-# setenv	BLOCKSIZE	K
-# A righteous umask
-# umask 22
+# read(2) of directories may not be desirable by default, as this will provoke
+# EISDIR errors from each directory encountered.
+# alias grep	grep -d skip
 
-setenv	PAGER	more
+# A righteous umask
+umask 22
+
+set path = (/sbin /bin /usr/sbin /usr/bin /usr/local/sbin /usr/local/bin $HOME/bin)
+
+setenv	EDITOR	vi
+setenv	PAGER	less
 setenv	CLICOLOR
 
 if ($?prompt) then
@@ -48,4 +50,3 @@ endif
 if ($TERM == "xterm") then
 	bindkey ^[[3~ delete-char
 endif
-
