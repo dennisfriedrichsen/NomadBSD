@@ -27,9 +27,9 @@
 
 # COMMANDS
 #
-# all         Set up base system, build and install kernel if BUILD_KERNEL is
-#             set to YES, intall packages, ports, software from Git repos,
-#             create uzip image, and finally build the NomadBSD image.
+# all         Set up base system from pkgbase, install packages, ports,
+#             software from Git repos, create uzip image, and finally build
+#             the NomadBSD image.
 #
 # init        Create base system, add the nomad user, and copy the
 #             configuration files to the base system.
@@ -72,23 +72,17 @@
 #
 # usrclean    Remove all files from ${SYSDIR}/home/nomad
 #
-# clean       Remove base system dir, distfiles, patch dir, and uzip images.
+# clean       Remove base system dir and uzip images.
 #
 # dmconfig    (Re)build and (re)install nomadbsd-dmconfig-gui
+#
+# update      Upgrade the base system packages.
 #
 
 . ./common
 
-case ${RELEASE##*-} in
-RELEASE|BETA*|RC*)
-  URL="${BASEURL}/releases";;
-*)
-  URL="${BASEURL}/snapshots";;
-esac
-
-# Where bsdinstall stores fetched files.
-DISTDIR="${WORKDIR}/dists"
-PATCHDIR="${WORKDIR}/patchset"
+# Repo config dir for installing the base system with pkg --rootdir
+BASE_REPOS_DIR="${WORKDIR}/repos"
 XORG_CONF_D="${SYSDIR}/usr/local/etc/X11/xorg.conf.d"
 FONTSDIR="${SYSDIR}/usr/local/share/fonts"
 FONTPATHS_FILE="${XORG_CONF_D}/files.conf"
@@ -144,10 +138,11 @@ init_vars()
   esac
   [ -z "${DESTDIR}" -o "${DESTDIR}" = "/" ] && \
     bail "Invalid DESTDIR '${DESTDIR}' defined"
-  DISTSITE=${URL}/${_ARCH}/${RELEASE}
-  KERNCONF_DIR="${SYSDIR}/usr/src/sys/${_ARCH}/conf"
-  KERNCONF_NOMADBSD="${KERNCONF_DIR}/NOMADBSD"
-  KERNCONF_GENERIC="${KERNCONF_DIR}/GENERIC"
+  BASE_MAJOR=${RELEASE%%.*}
+  BASE_MINOR=${RELEASE#*.}
+  BASE_MINOR=${BASE_MINOR%%-*}
+  BASE_ABI="FreeBSD:${BASE_MAJOR}:${_ARCH}"
+  BASE_OSVERSION=$((${BASE_MAJOR} * 100000 + ${BASE_MINOR} * 1000))
   FILESYSTEM=$(echo ${FILESYSTEM} | tr '[a-z]' '[A-Z]')
   if [ \( ${FILESYSTEM} != "UFS" \) -a \( ${FILESYSTEM} != "ZFS" \) ]; then
     printerr "FILESYSTEM '${FILESYSTEM}' is invalid. Must be UFS or ZFS."
@@ -396,29 +391,49 @@ define_font_paths()
   echo "EndSection") > "${FONTPATHS_FILE}"
 }
 
+#
+# Run pkg on the base system in ${SYSDIR} using only the FreeBSD-base repo
+# defined in ${BASE_REPOS_DIR}.
+#
+pkg_base()
+{
+  pkg --rootdir "${SYSDIR}" --repo-conf-dir "${BASE_REPOS_DIR}" \
+    -o ABI=${BASE_ABI} -o OSVERSION=${BASE_OSVERSION} \
+    -o IGNORE_OSVERSION=yes "$@"
+}
+
+write_base_repo_conf()
+{
+  mkdir -p "${BASE_REPOS_DIR}" || bail
+  cat > "${BASE_REPOS_DIR}/FreeBSD-base.conf" << BASE_REPO_CONF_END || bail
+FreeBSD-base: {
+  url: "${BASE_REPO_URL}",
+  mirror_type: "srv",
+  signature_type: "fingerprints",
+  fingerprints: "/usr/share/keys/pkgbase-${BASE_MAJOR}",
+  enabled: yes
+}
+BASE_REPO_CONF_END
+}
+
 create_base()
 {
-  local version srcurl
-
   if [ ! -d "${SYSDIR}" ]; then
     mkdir -p "${SYSDIR}" || bail
   fi
-  for d in base.txz kernel.txz src.txz; do
-    fetch ${DISTSITE}/$d -o /tmp/$d || bail
-    tar --unlink -xvpJf /tmp/$d -C "${SYSDIR}" || bail
-    rm -f /tmp/$d
-  done
+  write_base_repo_conf
+  # pkg looks up the fingerprints relative to --rootdir.
+  mkdir -p "${SYSDIR}/usr/share/keys" || bail
+  cp -R /usr/share/keys/ "${SYSDIR}/usr/share/keys/" || bail
+  pkg_base update -f -r FreeBSD-base || bail
+  pkg_base install -U -y -r FreeBSD-base ${BASE_PKGS} || bail
   cp /etc/resolv.conf "${SYSDIR}"/etc
 }
 
 update_base()
 {
-  PAGER=cat freebsd-update --currently-running ${RELEASE} \
-    -f "${SYSDIR}/etc/freebsd-update.conf" -b "${SYSDIR}" \
-    -d "${SYSDIR}/var/db/freebsd-update" fetch && \
-  PAGER=cat freebsd-update --currently-running ${RELEASE} \
-    -f "${SYSDIR}/etc/freebsd-update.conf" -b "${SYSDIR}" \
-    -d "${SYSDIR}/var/db/freebsd-update" install
+  write_base_repo_conf
+  pkg_base upgrade -y -r FreeBSD-base || bail
 }
 
 build_nvidia_drivers()
@@ -785,29 +800,6 @@ install_ports()
 
   umount_ports_tree
   umount_chroot_devfs
-}
-
-build_kernel()
-{
-  local makeopts="KERNCONF=NOMADBSD ${BUILDKERNEL_OPTS}"
-        makeopts="${makeopts} WITHOUT_MODULES=\"${WITHOUT_KMODS}\""
-  local regx="/DEBUG=-g/d; /WITH_CTF=1/d; /^ident.*GENERIC/d;"
-  sed -e "${regx}" < ${KERNCONF_GENERIC} > ${KERNCONF_NOMADBSD}
-  KERNELOPTS >> ${KERNCONF_NOMADBSD}
-  for i in $(pwd)/patch/usr/src/*.diff; do
-    (cd "${SYSDIR}"/usr/src && patch -N < $i)
-  done
-  mount_chroot_devfs
-  chroot "${SYSDIR}" sh -c "cd /usr/src && make ${makeopts} kernel" || bail
-  umount_chroot_devfs
-}
-
-install_src_dist()
-{
-  BSDINSTALL_DISTDIR="${DISTDIR}" DISTRIBUTIONS=src.txz \
-      BSDINSTALL_DISTSITE=${DISTSITE} bsdinstall distfetch
-  BSDINSTALL_DISTDIR="${DISTDIR}" BSDINSTALL_CHROOT="${SYSDIR}" \
-      DISTRIBUTIONS=src.txz bsdinstall distextract
 }
 
 calculate_est_uzip_image_size() {
@@ -1459,21 +1451,6 @@ all()
        "to start a fresh build."
   fi
   _init
-  # Do not run freebsd-update on STABLE or CURRENT.
-  if ! (echo ${RELEASE} | grep -Eq 'STABLE|CURRENT'); then
-    save_stage update_base
-    printmsg "Running 'update_base'"
-    update_base
-  fi 
-  if [ ! -z "${BUILD_KERNEL}" ]; then
-    case ${BUILD_KERNEL} in
-    [yY][eE][sS])
-      save_stage build_kernel
-      printmsg "Running 'build_kernel'"
-      build_kernel
-      ;;
-    esac
-  fi
   for i in ${stages}; do
     save_stage "$i"
     printmsg "Running '$i'"
@@ -1484,7 +1461,7 @@ all()
 
 resume_build()
 {
-  local stages="update_base build_kernel ${BUILD_STAGES}"
+  local stages="${BUILD_STAGES}"
   local stage_found=0
 
   restore_stage
@@ -1585,7 +1562,6 @@ while [ $# -gt 0 ]; do
   image)      build_image;;
   init)       _init;;
   initbase)   init_base;;
-  kernel)     build_kernel;;
   pkgcfg)     post_pkg_config;;
   pkgs)       install_packages;;
   ports)      install_ports;;
@@ -1598,7 +1574,6 @@ while [ $# -gt 0 ]; do
   modules)    build_modules;;
   nbsdupdate) build_nomadbsd_update;;
   reset)      install_nomadbsd_reset;;
-  src)        install_src_dist;;
   unionfs)    build_unionfs;;
   uzip)       build_uzip_image;;
   usrcfg)     install_user_config;;

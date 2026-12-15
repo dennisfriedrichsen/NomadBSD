@@ -1,11 +1,11 @@
 COMMAND     DESCRIPTION
-all         Set up base system, build and install kernel if BUILD_KERNEL is
-            set to YES, intall packages, ports, software from Git repos,
-            create uzip image, and finally build the NomadBSD image.
+all         Set up base system from pkgbase, install packages, ports,
+            software from Git repos, create uzip image, and finally build
+            the NomadBSD image.
 
 addusergui  (Re)build and (re)install nomadbsd-adduser-gui
 
-clean       Remove base system dir, distfiles, patch dir, and uzip images.
+clean       Remove base system dir and uzip images.
 
 cleanup     Unmount filesystems, remove mount points, and detach md devices.
 
@@ -24,8 +24,6 @@ initbase    Create nomad user, and copy all configuration files from
             config/ and nomad/ to base system.
 
 installgui  (Re)build and (re)install nomadbsd-install-gui
-
-kernel      Build a custom kernel using kernel/NOMADBSD
 
 modules     Build and install kernel modules from the "modules" directory
 
@@ -49,7 +47,7 @@ unionfs     (Re)build and (re)install unionfs-fuse
 
 uzip        Create uzip image.
 
-update      Update base system
+update      Upgrade the base system packages from the FreeBSD-base repo
 
 usrcfg      Install all files from nomad/ in ${SYSDIR]/home/nomad
 
