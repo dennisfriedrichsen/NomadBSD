@@ -132,17 +132,13 @@ init_vars()
   local _ARCH=${ARCH}
 
   case "${ARCH}" in
-  i386)
-    export UNAME_m=i386
-    export UNAME_p=i386
-    ;;
   amd64)
     ;;
   mac)
     _ARCH=amd64
     ;;
   *)
-    printerr "Invalid architecture '${ARCH}'. Must be one of i386, amd64, or mac"
+    printerr "Invalid architecture '${ARCH}'. Must be one of amd64, or mac"
     exit 1
     ;;
   esac
@@ -236,7 +232,7 @@ write_fstab()
 
   rm -f "${fstab}"
   if [ ${FILESYSTEM} = "UFS" ]; then
-    if [ "${ARCH}" = "amd64" -o "${ARCH}" = "i386" ]; then
+    if [ "${ARCH}" = "amd64" ]; then
       rootdev="/dev/label/${ROOTLABEL}"
     else
       rootdev="/dev/gpt/${ROOTLABEL}"
@@ -432,11 +428,6 @@ build_nvidia_drivers()
   mount_ports_tree
   mount_chroot_devfs
   for v in ${NVIDIA_DRIVERS}; do
-    # Skip nvidia-driver>=440 on i386
-    if [ ${ARCH} = "i386" ]; then
-      [ "$v" = "latest" ] && continue
-      [ $v -ge 440 ] && continue
-    fi
     if [ $v = "latest" ]; then
       d="nvidia-driver"
     else
@@ -1122,28 +1113,14 @@ test_rootfs_minfree_mb()
 
 build_amd64_image()
 {
-  local image=$1
-  build_amd64_i386_image ${image} amd64
-}
+  local image=$1 idx part image_size disk
 
-build_i386_image()
-{
-  local image=$1
-  build_amd64_i386_image ${image} i386
-}
-
-build_amd64_i386_image()
-{
-  local image=$1 _arch=$2 idx part image_size disk
-  
-  image_size=$((${BASESIZE} + $(get_uzip_size)))
+  image_size=$((${BASESIZE} + $(get_uzip_size) + ${AMD64_EFI_SIZE}))
   [ ${FILESYSTEM} = "UFS" ] && \
     image_size=$((${image_size} + ${BASEFS_EXTRA}))
-  [ "${_arch}" = "amd64" ] && \
-    image_size=$((${image_size} + ${AMD64_EFI_SIZE}))
   disk=$(create_mddev ${image} ${image_size})
   gpart create -s mbr ${disk} || bail
-  [ "${_arch}" = "amd64" ] && create_efi_partition ${disk}
+  create_efi_partition ${disk}
 
   part=$(add_partition -t freebsd -a 1m ${disk}) || bail
   idx=$(index_from_partition ${part})
@@ -1445,14 +1422,6 @@ components_need_rebuild()
 
   . ./.prev_build.cfg
 
-  if [ ${ARCH} = "amd64" -o ${ARCH} = "mac" ]; then
-    [ ${CFG_ARCH} = "i386" ] && \
-      bail "ARCH changed. Rebuild required. Run './build clean all'"
-  fi
-  if [ ${ARCH} = "i386" ]; then
-    [ ${CFG_ARCH} = "amd64" -o ${CFG_ARCH} = "mac" ] && \
-      bail "ARCH changed. Rebuild required. Run './build clean all'"
-  fi
   [ ${ARCH} != ${CFG_ARCH} ] && return 0
   [ ${FILESYSTEM} != ${CFG_FILESYSTEM} ] && return 0
   return 1
