@@ -25,9 +25,9 @@ initbase    Create nomad user, and copy all configuration files from
 
 installgui  (Re)build and (re)install nomadbsd-install-gui
 
-modules     Build and install kernel modules from the "modules" directory
+lbigui      (Re)build and (re)install lbi-gui
 
-nbsdupdate  Install nomadbsd-update.
+modules     Build and install kernel modules from the "modules" directory
 
 nvidia      Fetch the NVIDIA driver packages defined in build.cfg, and extract
             them to /usr/local/nvidia/<version>

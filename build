@@ -67,7 +67,7 @@
 #
 # installgui  (Re)build and (re)install nomadbsd-install-gui
 #
-# nbsdupdate  Install nomadbsd-update
+# lbigui      (Re)build and (re)install lbi-gui
 #
 # unionfs     (Re)build and (re)install unionfs-fuse
 #
@@ -109,7 +109,6 @@ install_from_git_repos
 build_setupgui
 build_installgui
 build_addusergui
-build_nomadbsd_update
 build_dmconfig
 build_chusr
 build_lbi_gui
@@ -1249,14 +1248,6 @@ build_lbi_gui()
   umount_chroot_devfs
 }
 
-build_nomadbsd_update()
-{
-  cp -a src/nomadbsd-update "${SYSDIR}/tmp/"
-  mount_chroot_devfs
-  chroot "${SYSDIR}" sh -c "cd /tmp/nomadbsd-update && make install" || bail
-  umount_chroot_devfs
-}
-
 build_and_install_kmod()
 {
   chroot "${SYSDIR}" sh -c \
@@ -1272,6 +1263,10 @@ build_modules()
     [ "$m" = "." -o "$m" = ".." -o ! -d "$m" ] && continue
     cp -a "$m" "${SYSDIR}/${MODULES_DIR}/" || bail
     mod=$(basename "$m")
+    if [ -f "$m/prepare" ]; then
+      chroot "${SYSDIR}" sh -c "cd ${MODULES_DIR}/${mod} && sh ./prepare" || \
+        bail "Failed to prepare kernel module ${mod}"
+    fi
     build_and_install_kmod "${MODULES_DIR}/${mod}"
   done
 }
@@ -1527,9 +1522,9 @@ while [ $# -gt 0 ]; do
   addusergui) build_addusergui;;
   dmconfig)   build_dmconfig;;
   chusr)      build_chusr;;
+  lbigui)     build_lbi_gui;;
   modules)    build_modules;;
   nvidia)     build_nvidia_drivers;;
-  nbsdupdate) build_nomadbsd_update;;
   reset)      install_nomadbsd_reset;;
   unionfs)    build_unionfs;;
   uzip)       build_uzip_image;;

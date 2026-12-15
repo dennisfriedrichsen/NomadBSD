@@ -1,0 +1,34 @@
+--- fuse_ipc.c.orig
++++ fuse_ipc.c
+@@ -436,9 +436,10 @@
+ 	}
+ 	kern_sigprocmask(td, SIG_BLOCK, &blockedset, NULL, 0);
+ 	err = msleep(ftick, &ftick->tk_aw_mtx, PCATCH, "fu_ans",
+-	    data->daemon_timeout * hz);
++	    data->daemon_timeout * hz * 10);
+ 	kern_sigprocmask(td, SIG_SETMASK, &oldset, NULL, 0);
+ 	if (err == EWOULDBLOCK) {
++		printf("fusefs2 Timed out\n");
+ 		SDT_PROBE2(fusefs, , ipc, trace, 3,
+ 			"fticket_wait_answer: EWOULDBLOCK");
+ 		err = ETIMEDOUT;
+--- fuse_vnops.c.orig
++++ fuse_vnops.c
+@@ -1386,17 +1386,6 @@
+ 	}
+ 	feo = fdi.answ;
+ 
+-	if (fli.oldnodeid != feo->nodeid) {
+-		static const char exterr[] = "Server assigned wrong inode "
+-		    "for a hard link.";
+-		struct fuse_data *data = fuse_get_mpdata(vnode_mount(vp));
+-		fuse_warn(data, FSESS_WARN_ILLEGAL_INODE, exterr);
+-		fuse_vnode_clear_attr_cache(vp);
+-		fuse_vnode_clear_attr_cache(tdvp);
+-		err = EXTERROR(EIO, exterr);
+-		goto out;
+-	}
+-
+ 	err = fuse_internal_checkentry(feo, vnode_vtype(vp));
+ 	if (!err) {
+ 		/* 

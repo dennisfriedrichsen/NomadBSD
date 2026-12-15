@@ -64,8 +64,8 @@ in this clone they are currently **not initialized**.
   - in-tree: `nomadbsd-setup-gui` (first-boot wizard; see its CLAUDE.md),
     `nomadbsd-reset` (BSD make, installed to `/usr/libexec`; separate `.mac` variant).
   - git submodules (upstream nomadbsd repos): `lbi-gui`, `nomadbsd-chusr`,
-    `nomadbsd-adduser-gui`, `nomadbsd-dmconfig`, `nomadbsd-install-gui`,
-    `nomadbsd-update`. Changes to these belong in their own repos.
+    `nomadbsd-adduser-gui`, `nomadbsd-dmconfig`, `nomadbsd-install-gui`.
+    Changes to these belong in their own repos.
 - `modules/` — kernel modules copied to `/usr/src/sys/modules` in the chroot
   and built there (currently `fusefs2`).
 - `patch/usr/src/*.diff` — patches applied to the base system source before

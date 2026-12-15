@@ -175,9 +175,6 @@ sub mkgelidata {
 		or bail("Failed to create symlink /home -> /data/home");
 	system("chown nomad:nomad /home/nomad");
 
-	status("Creating /data/freebsd-update");
-	system("mkdir /data/freebsd-update");
-
 	# Protect plain text passwords from ppp.conf and wpa_supplicant.conf
 	system("mv /etc/ppp /data/etc/");
 	system("mv /etc/wpa_supplicant.conf /data/etc");
