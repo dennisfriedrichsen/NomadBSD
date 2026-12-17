@@ -3,6 +3,7 @@ arabic/aspell
 archivers/xarchiver
 audio/dsbmixer
 benchmarks/bonnie++
+comms/iwmbt-firmware
 deskutils/kf6-kstatusnotifieritem
 devel/cmake
 devel/dconf
