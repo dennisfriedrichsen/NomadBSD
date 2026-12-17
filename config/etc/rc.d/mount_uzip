@@ -113,14 +113,15 @@ do_mount_unionfs()
 }
 
 #
-# Processes still running from /usr/local (dbus, avahi, the user's session)
+# Processes still running from /usr/local (dbus, avahi, the user's session),
+# or using a library from it (base daemons load nss_mdns via nsswitch.conf),
 # crash if it is unmounted under them. Ask them to exit first.
 #
 stop_usr_local_users()
 {
 	local pids pid alive i
 
-	pids=$(fuser -c /usr/local 2>/dev/null)
+	pids=$(fuser -cm /usr/local 2>/dev/null)
 	[ -z "${pids}" ] && return
 	kill -TERM ${pids} 2>/dev/null
 	i=0
