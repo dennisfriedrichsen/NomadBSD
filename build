@@ -396,6 +396,10 @@ create_base()
   if [ ! -d "${SYSDIR}" ]; then
     mkdir -p "${SYSDIR}" || bail
   fi
+  # New files and directories inherit the group of their parent directory.
+  # The checkout is usually owned by a regular user, so make sure the
+  # base system doesn't end up with that user's group.
+  chown root:wheel "${WORKDIR}" "${SYSDIR}" || bail
   write_base_repo_conf
   # pkg looks up the fingerprints relative to --rootdir.
   mkdir -p "${SYSDIR}/usr/share/keys" || bail
