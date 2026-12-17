@@ -755,6 +755,7 @@ port_opts()
 
 install_ports()
 {
+  local opts patchdir
   mount_ports_tree
   mount_chroot_devfs
 
@@ -762,12 +763,23 @@ install_ports()
     printmsg "Checking whether $p is already installed"
     pname=$(echo $p | cut -d/ -f2 | tr '.-' '__')
     eval popts=\${${pname}_OPTS}
+    opts=$(port_opts "${popts}")
+    if [ -d "patches/$p" ]; then
+      patchdir="/tmp/nomadbsd-port-patches/$p"
+      mkdir -p "${SYSDIR}${patchdir}" || bail
+      cp patches/$p/patch-* "${SYSDIR}${patchdir}/" || bail
+      opts="${opts} PATCHDIR=${patchdir}"
+    fi
+    if [ "$p" = "audio/dsbmixer" ]; then
+      # Keep this patched package newer than the quarterly binary.
+      opts="${opts} PORTREVISION=2"
+    fi
     if pkg --chroot "${SYSDIR}" info --exists $p; then
       if check_port_opts $p "${popts}"; then
         # Port options not changed. Check whether the ports
         # version is newer than the installed version.
         p1=$(pkg --chroot "${SYSDIR}" info $p | head -1)
-        p2=$(cd ${SYSDIR}/usr/ports/$p && make -VPKGNAME);
+        p2=$(cd ${SYSDIR}/usr/ports/$p && make ${opts} -VPKGNAME);
         result=$(pkg version -t $p2 $p1)
         [ $result = '<' -o $result = '=' ] && continue
         printmsg "Building newer version from ports ..."
@@ -776,7 +788,6 @@ install_ports()
       fi
     fi
     printmsg "Building $p ..." >&2
-    local opts=$(port_opts "${popts}")
     chroot "${SYSDIR}" sh -c "cd /usr/ports/$p && \
       make USE_PACKAGE_DEPENDS=1 BATCH=1 UNAME_r="${RELEASE}" ${opts} \
       clean deinstall install" || bail
