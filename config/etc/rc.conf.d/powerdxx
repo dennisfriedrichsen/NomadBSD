@@ -1,0 +1,7 @@
+# powerd++ doesn't support Intel Speed Shift (hwpstate_intel), which
+# manages the CPU frequency in hardware and needs no daemon.
+case $(sysctl -n dev.cpufreq.0.freq_driver 2>/dev/null) in
+hwpstate_intel*)
+	powerdxx_enable="NO"
+	;;
+esac
