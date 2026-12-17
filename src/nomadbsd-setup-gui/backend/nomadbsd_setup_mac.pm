@@ -160,7 +160,7 @@ sub mkgelidata {
 	system("touch /data/etc/wpa_supplicant.conf");
 	system("cd /etc && ln -sf /data/etc/ppp; " .
 		   "ln -sf /data/etc/wpa_supplicant.conf");
-	system("sysrc -f /etc/rc.conf.in in geli_devices=\"gpt/${main::datalabel}\"");
+	system("sysrc -f /etc/rc.conf.in geli_devices=\"gpt/${main::datalabel}\"");
 	status("Adding fstab entry for /dev/gpt/${main::datalabel}.eli");
 	open($fh, ">>/etc/fstab") or bail("Couldn't open /etc/fstab");
 	print $fh "/dev/gpt/${main::datalabel}.eli\t/data\t\t\tufs\trw,noatime\t1 1\n";
