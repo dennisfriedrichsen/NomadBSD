@@ -1,6 +1,26 @@
 package.path = "/usr/local/etc/dsbdriverd/?.lua;" .. package.path
 netif = require("netif")
 
+-- The packaged netif.lua in DSBDriverd 1.1 leaves this io.popen handle open.
+-- Override its global helper until the package includes upstream bd3fd43349.
+-- An open handle leaves the exited sysctl process as a zombie.
+function wlan_unit_from_parent(pdev)
+	local proc, err = io.popen("sysctl net.wlan")
+	if proc == nil then
+		io.stderr:write(err)
+		return nil
+	end
+	local unit
+	for line in proc:lines() do
+		if string.match(line, "%%parent") and string.match(line, pdev) then
+			unit = tonumber(string.match(line, "net.wlan.([0-9]+)."))
+			break
+		end
+	end
+	proc:close()
+	return unit
+end
+
 -- Configuration variables
 --
 -- This is a string list of kernel module names to exclude from loading
