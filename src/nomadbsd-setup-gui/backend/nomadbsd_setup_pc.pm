@@ -181,7 +181,7 @@ sub mkgelidata {
 	system("touch /data/etc/wpa_supplicant.conf");
 	system("cd /etc && ln -sf /data/etc/ppp; " .
 		   "ln -sf /data/etc/wpa_supplicant.conf");
-	system("sysrc -f /etc/rc.conf.in in geli_devices=\"label/${main::datalabel}\"");
+	system("sysrc -f /etc/rc.conf.in geli_devices=\"label/${main::datalabel}\"");
 	status("Adding fstab entry for ${dev}.eli");
 	open($fh, ">>/etc/fstab") or bail("Couldn't open /etc/fstab");
 	print $fh "${dev}.eli\t/data\t\t\tufs\trw,noatime\t1 1\n";
