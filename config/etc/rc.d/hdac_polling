@@ -8,17 +8,15 @@
 # Add these lines to /etc/rc.conf.local or /etc/rc.conf
 # to enable this service:
 #
-# hdac_polling_enable (bool):   Set to YES by default.
-#                               Set to NO to disable.
+# hdac_polling_enable (bool):   Set to YES by default on Apple hardware,
+#                               where it works around an interrupt problem
+#                               (MacBook Air). Set to NO elsewhere.
 #
 
 . /etc/rc.subr
 
-hdac_polling_enable=${hdac_polling_enable-"YES"}
-
 name="hdac_polling"
 rcvar="hdac_polling_enable"
-load_rc_config $name
 start_cmd="${name}_start"
 
 hdac_polling_start() {
@@ -29,5 +27,11 @@ hdac_polling_start() {
 	done
 }
 load_rc_config $name
+if [ -z "${hdac_polling_enable}" ]; then
+	case $(kenv -q smbios.system.maker) in
+	Apple*)	hdac_polling_enable="YES" ;;
+	*)	hdac_polling_enable="NO" ;;
+	esac
+fi
 run_rc_command "$1"
 
