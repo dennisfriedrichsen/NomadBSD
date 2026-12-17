@@ -1,0 +1,335 @@
+--- lib/backend/dsbmixer_backend.c.orig
++++ lib/backend/dsbmixer_backend.c
+@@ -36,9 +36,7 @@
+ #define OID_FEEDER_RATE_QUALITY "hw.snd.feeder_rate_quality"
+ #define OID_PLAY_VCHANS "dev.pcm.%d.play.vchans"
+ #define OID_REC_VCHANS "dev.pcm.%d.rec.vchans"
+-#define OID_MAX_AUTO_VCHANS "hw.snd.maxautovchans"
+ #define OID_LATENCY "hw.snd.latency"
+-#define OID_BYPASS_MIXER "hw.snd.vpc_mixer_bypass"
+ 
+ enum VAR_TYPE { TYPE_INT, TYPE_STRING };
+ 
+@@ -80,23 +78,19 @@ void usage() {
+ }
+ 
+ int main(int argc, char *argv[]) {
+-  int ch, aflag, bflag, dflag, pflag, rflag;
+-  int qflag, uflag, lflag, vflag;
+-  char *unit, *vol, *quality, *pvchans, *rvchans, *max_auto_vchans;
+-  char *latency, *bypass_mixer, oid[512];
++  int ch, aflag, dflag, pflag, rflag;
++  int qflag, uflag, lflag;
++  char *unit, *vol, *quality, *pvchans, *rvchans;
++  char *latency, oid[512];
+ 
+-  aflag = bflag = dflag = lflag = pflag = 0;
+-  qflag = rflag = uflag = vflag = 0;
+-  while ((ch = getopt(argc, argv, "a:b:dl:p:q:r:u:v:")) != -1) {
++  aflag = dflag = lflag = pflag = 0;
++  qflag = rflag = uflag = 0;
++  while ((ch = getopt(argc, argv, "a:dl:p:q:r:u:")) != -1) {
+     switch (ch) {
+       case 'a':
+         aflag++;
+         vol = optarg;
+         break;
+-      case 'b':
+-        bflag++;
+-        bypass_mixer = optarg;
+-        break;
+       case 'd':
+         dflag++;
+         break;
+@@ -120,10 +114,6 @@ int main(int argc, char *argv[]) {
+         uflag++;
+         unit = optarg;
+         break;
+-      case 'v':
+-        vflag++;
+-        max_auto_vchans = optarg;
+-        break;
+       case '?':
+       default:
+         usage();
+@@ -141,10 +131,8 @@ int main(int argc, char *argv[]) {
+     setoid(oid, rvchans, TYPE_INT);
+   }
+   if (aflag) setoid(OID_AMPLIFY, vol, TYPE_INT);
+-  if (bflag) setoid(OID_BYPASS_MIXER, bypass_mixer, TYPE_INT);
+   if (dflag) setoid(OID_DEFAULT_UNIT, unit, TYPE_INT);
+   if (lflag) setoid(OID_LATENCY, latency, TYPE_INT);
+   if (qflag) setoid(OID_FEEDER_RATE_QUALITY, quality, TYPE_INT);
+-  if (vflag) setoid(OID_MAX_AUTO_VCHANS, max_auto_vchans, TYPE_INT);
+   return (EXIT_SUCCESS);
+ }
+--- lib/libdsbmixer.c.orig
++++ lib/libdsbmixer.c
+@@ -227,12 +227,8 @@ pid_t dsbmixer_get_audio_proc_pid(const dsbmixer_audio_proc_t *ap) {
+   return (ap->pid);
+ }
+ 
+-int dsbmixer_maxautovchans() { return (dsbmixer_snd_settings.maxautovchans); }
+-
+ int dsbmixer_latency() { return (dsbmixer_snd_settings.latency); }
+ 
+-bool dsbmixer_bypass_mixer() { return (dsbmixer_snd_settings.mixer_bypass); }
+-
+ int dsbmixer_set_vol(dsbmixer_t *mixer, int chan, int vol) {
+   return (set_vol(mixer, chan, vol));
+ }
+@@ -427,13 +423,11 @@ int dsbmixer_set_default_unit(int unit) {
+   return (0);
+ }
+ 
+-int dsbmixer_change_settings(int dfltunit, int amp, int qual, int latency,
+-                             int max_auto_vchans, bool bypass_mixer) {
++int dsbmixer_change_settings(int dfltunit, int amp, int qual, int latency) {
+   int error = 0;
+   char cmd[512], *output;
+-  (void)snprintf(cmd, sizeof(cmd), "%s -u %d -d -a %d -q %d -l %d -v %d -b %d",
+-                 PATH_BACKEND, dfltunit, amp, qual, latency, max_auto_vchans,
+-                 bypass_mixer);
++  (void)snprintf(cmd, sizeof(cmd), "%s -u %d -d -a %d -q %d -l %d",
++                 PATH_BACKEND, dfltunit, amp, qual, latency);
+   if ((output = exec_backend(cmd, &error)) == NULL) {
+     set_error(0, true, "exec_backend(%s)", cmd);
+     free(output);
+@@ -741,8 +735,6 @@ static void get_snd_settings() {
+   } oids[] = {{"hw.snd.default_unit", &EXPAND(default_unit)},
+               {"hw.snd.vpc_0db", &EXPAND(amplify)},
+               {"hw.snd.feeder_rate_quality", &EXPAND(feeder_rate_quality)},
+-              {"hw.snd.vpc_mixer_bypass", &EXPAND(mixer_bypass)},
+-              {"hw.snd.maxautovchans", &EXPAND(maxautovchans)},
+               {"hw.snd.latency", &EXPAND(latency)}};
+   prev_unit = EXPAND(prev_unit);
+   curr_unit = EXPAND(default_unit);
+--- lib/libdsbmixer.h.orig
++++ lib/libdsbmixer.h
+@@ -44,9 +44,7 @@ struct dsbmixer_snd_settings_s {
+   int prev_unit;
+   int amplify;
+   int feeder_rate_quality;
+-  int maxautovchans;
+   int latency;
+-  bool mixer_bypass;
+ };
+ 
+ struct dsbmixer_channel_s {
+@@ -114,7 +112,6 @@ extern int dsbmixer_get_chan_id(dsbmixer_t *mixer, int index);
+ extern int dsbmixer_default_unit(void);
+ extern int dsbmixer_amplification(void);
+ extern int dsbmixer_feeder_rate_quality(void);
+-extern int dsbmixer_maxautovchans(void);
+ extern int dsbmixer_latency(void);
+ extern int dsbmixer_get_unit(const dsbmixer_t *mixer);
+ extern int dsbmixer_get_id(const dsbmixer_t *mixer);
+@@ -124,7 +121,7 @@ extern int dsbmixer_set_lvol(dsbmixer_t *, int chan, int lvol);
+ extern int dsbmixer_set_rvol(dsbmixer_t *, int chan, int rvol);
+ extern int dsbmixer_set_mute(dsbmixer_t *mixer, int chan, bool mute);
+ extern int dsbmixer_apply_settings(void);
+-extern int dsbmixer_change_settings(int, int, int, int, int, bool);
++extern int dsbmixer_change_settings(int, int, int, int);
+ extern int dsbmixer_poll_default_unit(void);
+ extern int dsbmixer_audio_proc_move(dsbmixer_audio_proc_t *);
+ extern int dsbmixer_audio_proc_restart(dsbmixer_audio_proc_t *);
+@@ -138,7 +135,6 @@ extern int dsbappsmixer_set_vol(dsbappsmixer_t *, int, int);
+ extern int dsbappsmixer_set_mute(dsbappsmixer_t *, int, bool);
+ extern bool dsbappsmixer_is_muted(const dsbappsmixer_t *, int);
+ extern void dsbappsmixer_destroy(dsbappsmixer_t *);
+-extern bool dsbmixer_bypass_mixer(void);
+ extern bool dsbmixer_is_muted(dsbmixer_t *mixer, int chan);
+ extern bool dsbmixer_can_rec(const dsbmixer_t *mixer, int chan);
+ extern bool dsbmixer_is_recsrc(const dsbmixer_t *mixer, int chan);
+--- src/preferences.cpp.orig
++++ src/preferences.cpp
+@@ -81,9 +81,7 @@ void Preferences::acceptSlot() {
+   }
+   soundSettings->setFeederRateQuality(feederRateQualitySb->value());
+   soundSettings->setAmplification(amplifySb->value());
+-  soundSettings->setMaxAutoVchans(maxAutoVchansSb->value());
+   soundSettings->setLatency(latencySb->value());
+-  soundSettings->setBypassMixer(bypassMixerCb->checkState() == Qt::Checked);
+   mixerSettings->setPollIval(pollIvalSb->value());
+   mixerSettings->setUnitChkIval(unitChkIvalSb->value());
+   mixerSettings->setVolInc(granularitySb->value());
+@@ -343,27 +341,9 @@ QWidget *Preferences::createAdvancedTab() {
+ 
+   amplifySb = new QSpinBox(this);
+   feederRateQualitySb = new QSpinBox(this);
+-  maxAutoVchansSb = new QSpinBox(this);
+   latencySb = new QSpinBox(this);
+ 
+-  bypassMixerCb = new QCheckBox(tr("Bypass mixer"));
+-
+-  bypassMixerCb->setToolTip(
+-      tr("Enable this to allow applications to use\n"
+-         "their own existing mixer logic to control\n"
+-         "their own channel volume."));
+-
+-  Range range{soundSettings->getMaxAutoVchansRange()};
+-  maxAutoVchansSb->setRange(range.min, range.max);
+-  maxAutoVchansSb->setValue(soundSettings->getMaxAutoVchans());
+-  maxAutoVchansSb->setToolTip(
+-      tr("Defines the max. number of virtual playback\n"
+-         "and recording channels that can be created.\n"
+-         "Virtual channels allow programs to use more playback\n"
+-         "and recording channels than the physical hardware\n"
+-         "provides."));
+-
+-  range = soundSettings->getLatencyRange();
++  Range range{soundSettings->getLatencyRange()};
+   latencySb->setRange(range.min, range.max);
+   latencySb->setValue(soundSettings->getLatency());
+   latencySb->setToolTip(tr("Lower values mean less buffering and latency."));
+@@ -383,9 +363,6 @@ QWidget *Preferences::createAdvancedTab() {
+   feederRateQualitySb->setToolTip(
+       tr("Higher values mean better sample rate conversion,\n"
+          "but more memory and CPU usage."));
+-  bypassMixerCb->setCheckState(soundSettings->getBypassMixer() ? Qt::Checked
+-                                                               : Qt::Unchecked);
+-
+   QLabel *label{new QLabel(tr("Amplification:"))};
+   grid->addWidget(label, 0, 0);
+   grid->addWidget(amplifySb, 0, 1);
+@@ -394,16 +371,9 @@ QWidget *Preferences::createAdvancedTab() {
+   grid->addWidget(label, 1, 0);
+   grid->addWidget(feederRateQualitySb, 1, 1);
+ 
+-  label = new QLabel(tr("Max. auto VCHANS:"));
+-  grid->addWidget(label, 2, 0);
+-  grid->addWidget(maxAutoVchansSb, 2, 1);
+-
+   label = new QLabel(tr("Latency (0 low, 10 high):"));
+-  grid->addWidget(label, 3, 0);
+-  grid->addWidget(latencySb, 3, 1);
+-
+-  grid->addWidget(new QLabel(""), 4, 0);
+-  grid->addWidget(bypassMixerCb, 5, 0);
++  grid->addWidget(label, 2, 0);
++  grid->addWidget(latencySb, 2, 1);
+ 
+   grpBox->setLayout(grid);
+   vbox->addWidget(grpBox);
+--- src/preferences.h.orig
++++ src/preferences.h
+@@ -47,7 +47,6 @@ class Preferences : public QDialog {
+   QProcess *soundPlayer;
+   QSpinBox *amplifySb;
+   QSpinBox *feederRateQualitySb;
+-  QSpinBox *maxAutoVchansSb;
+   QSpinBox *latencySb;
+   QSpinBox *pollIvalSb;
+   QSpinBox *unitChkIvalSb;
+@@ -56,7 +55,6 @@ class Preferences : public QDialog {
+   QCheckBox *viewTabCb[DSBMIXER_MAX_CHANNELS];
+   QCheckBox *lrViewCb;
+   QCheckBox *showTicksCb;
+-  QCheckBox *bypassMixerCb;
+   QCheckBox *inverseScrollCb;
+   QComboBox *themeBox;
+   QTabWidget *tabs;
+--- src/soundsettings.cpp.orig
++++ src/soundsettings.cpp
+@@ -20,15 +20,13 @@ void SoundSettings::update() {
+   amplification = dsbmixer_amplification();
+   feederRateQuality = dsbmixer_feeder_rate_quality();
+   defaultUnit = dsbmixer_default_unit();
+-  maxAutoVchans = dsbmixer_maxautovchans();
+   latency = dsbmixer_latency();
+-  bypassMixer = dsbmixer_bypass_mixer();
+ }
+ 
+ void SoundSettings::applySettings() {
+   if (!checkSettingsChanged()) return;
+   if (dsbmixer_change_settings(defaultUnit, amplification, feederRateQuality,
+-                               latency, maxAutoVchans, bypassMixer) == -1) {
++                               latency) == -1) {
+     std::string error{std::string{"dsbmixer_change_settings() failed:"} +
+                       std::string{dsbmixer_error()}};
+     throw std::runtime_error{error};
+@@ -45,9 +43,7 @@ bool SoundSettings::checkSettingsChanged() {
+   return (amplification != dsbmixer_amplification() ||
+           feederRateQuality != dsbmixer_feeder_rate_quality() ||
+           defaultUnit != dsbmixer_default_unit() ||
+-          maxAutoVchans != dsbmixer_maxautovchans() ||
+-          latency != dsbmixer_latency() ||
+-          bypassMixer != dsbmixer_bypass_mixer());
++          latency != dsbmixer_latency());
+ }
+ 
+ void SoundSettings::setAmplification(int amplification) {
+@@ -65,30 +61,19 @@ void SoundSettings::setDefaultUnit(int unit) {
+   this->defaultUnit = unit;
+ }
+ 
+-void SoundSettings::setMaxAutoVchans(int nchans) {
+-  if (!inRange(maxAutoVchansRange, nchans)) return;
+-  this->maxAutoVchans = nchans;
+-}
+-
+ void SoundSettings::setLatency(int latency) {
+   if (!inRange(latencyRange, latency)) return;
+   this->latency = latency;
+ }
+ 
+-void SoundSettings::setBypassMixer(bool bypass) { this->bypassMixer = bypass; }
+-
+ int SoundSettings::getAmplification() const { return (amplification); }
+ 
+ int SoundSettings::getFeederRateQuality() const { return (feederRateQuality); }
+ 
+ int SoundSettings::getDefaultUnit() const { return (defaultUnit); }
+ 
+-int SoundSettings::getMaxAutoVchans() const { return (maxAutoVchans); }
+-
+ int SoundSettings::getLatency() const { return (latency); }
+ 
+-bool SoundSettings::getBypassMixer() const { return (bypassMixer); }
+-
+ Range SoundSettings::getAplificationRange() const {
+   return (amplificationRange);
+ }
+@@ -98,7 +83,3 @@ Range SoundSettings::getFeederRateQualityRange() const {
+ }
+ 
+ Range SoundSettings::getLatencyRange() const { return (latencyRange); }
+-
+-Range SoundSettings::getMaxAutoVchansRange() const {
+-  return (maxAutoVchansRange);
+-}
+--- src/soundsettings.h.orig
++++ src/soundsettings.h
+@@ -19,19 +19,14 @@ class SoundSettings : public QObject {
+   void setAmplification(int amplification);
+   void setFeederRateQuality(int quality);
+   void setDefaultUnit(int unit);
+-  void setMaxAutoVchans(int nchans);
+   void setLatency(int latency);
+-  void setBypassMixer(bool bypass);
+   void applySettings();
+   int getAmplification() const;
+   int getFeederRateQuality() const;
+   int getDefaultUnit() const;
+-  int getMaxAutoVchans() const;
+   int getLatency() const;
+-  bool getBypassMixer() const;
+   Range getAplificationRange() const;
+   Range getFeederRateQualityRange() const;
+-  Range getMaxAutoVchansRange() const;
+   Range getLatencyRange() const;
+  signals:
+   void settingsChanged();
+@@ -44,12 +39,9 @@ class SoundSettings : public QObject {
+   int amplification{};
+   int feederRateQuality{};
+   int defaultUnit{};
+-  int maxAutoVchans{};
+   int latency{};
+-  bool bypassMixer{false};
+   Range amplificationRange{1, 100};
+   Range feederRateQualityRange{1, 4};
+-  Range maxAutoVchansRange{0, 999};
+   Range latencyRange{0, 10};
+   Range unitRange{0, 100};
+ };
