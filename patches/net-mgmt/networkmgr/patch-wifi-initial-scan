@@ -1,0 +1,66 @@
+--- NetworkMgr/net_api.py.orig
++++ NetworkMgr/net_api.py
+@@ -33,9 +33,10 @@ def defaultcard():
+ 
+ 
+ def ifWlanDisable(wificard):
+-    cmd = "ifconfig %s list scan" % wificard
+-    nics = Popen(cmd, shell=True, stdout=PIPE, universal_newlines=True)
+-    return not nics.stdout.read()
++    nic = Popen(['ifconfig', wificard], stdout=PIPE,
++                universal_newlines=True)
++    flags = re.search(r'flags=\d+<([^>]*)>', nic.stdout.read())
++    return not flags or 'UP' not in flags.group(1).split(',')
+ 
+ 
+ def ifStatue(wificard):
+@@ -183,9 +184,15 @@ def networkdictionary():
+         if 'wlan' in card:
+             scanv = f"ifconfig {card} list scan | grep -va BSSID"
+             wifi = Popen(scanv, shell=True, stdout=PIPE,
+-                         universal_newlines=True)
++                         universal_newlines=True).stdout.readlines()
++            if not wifi and not ifWlanDisable(card):
++                # An empty cache is not a disabled interface. Populate it so
++                # the first menu can offer SSIDs without an Enable click.
++                scanv = f"ifconfig {card} scan | grep -va BSSID"
++                wifi = Popen(scanv, shell=True, stdout=PIPE,
++                             universal_newlines=True).stdout.readlines()
+             connectioninfo = {}
+-            for line in wifi.stdout:
++            for line in wifi:
+                 # don't sort empty ssid
+                 # Window, MacOS and Linux does not show does
+                 if line.startswith(" " * 5):
+@@ -253,7 +260,8 @@ def connectionStatus(card: str, network_info: dict) -> str:
+             ssid_info = out1.stdout.read().strip()
+             inet_info = out2.stdout.read().strip()
+             ssid = network_info['cards'][card]['state']["ssid"]
+-            percentage = network_info['cards'][card]['info'][ssid][4]
++            scan_info = network_info['cards'][card]['info'].get(ssid)
++            percentage = scan_info[4] if scan_info else 0
+             netstate = f"Signal Strength: {percentage}% \n{ssid_info} \n{subnetHexToDec(inet_info)}"
+         else:
+             netstate = "WiFi %s not connected" % card
+--- NetworkMgr/trayicon.py.orig
++++ NetworkMgr/trayicon.py
+@@ -159,7 +159,8 @@ class trayIcon(object):
+                     self.menu.append(diswifi)
+                 else:
+                     ssid = cards[netcard]['state']["ssid"]
+-                    bar = cards[netcard]['info'][ssid][4]
++                    scan_info = cards[netcard]['info'].get(ssid)
++                    bar = scan_info[4] if scan_info else 0
+                     wc_title = Gtk.MenuItem(_("WiFi %s Connected") % wifinum)
+                     wc_title.set_sensitive(False)
+                     self.menu.append(wc_title)
+@@ -349,7 +350,8 @@ class trayIcon(object):
+         info = self.cardinfo['cards'][defaultdev]
+         if info['state']["connection"] == "Connected":
+             ssid = info['state']["ssid"]
+-            return info['info'][ssid][4]
++            scan_info = info['info'].get(ssid)
++            return scan_info[4] if scan_info else 0
+         else:
+             return None
+ 
