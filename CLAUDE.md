@@ -89,7 +89,8 @@ After a build, check:
 - `build.cfg` — user-tunable settings: ARCH, FILESYSTEM, RELEASE, partition
   sizes, labels (`nomadroot`/`nomaddata`), ZFS pool name, `BASE_REPO_URL` +
   `BASE_PKGS` (pkgbase packages; GENERIC kernel via `FreeBSD-kernel-generic`),
-  `PORTSLIST` (ports built from source, only `NO_PACKAGE` firmware), NVIDIA driver
+  `PORTSLIST` (ports built from source: `NO_PACKAGE` firmware, and ports
+  NomadBSD patches with `patches/<category>/<port>/patch-*`), NVIDIA driver
   versions, `GIT_REPOS` + `<repo>_BUILD_CMD` (DSBExec, ipfwGUI). Settings that
   differ by filesystem are shell functions named `${FILESYSTEM}_...`
   (e.g. `UFS_LOADER_SETTINGS`), invoked indirectly by `build`.

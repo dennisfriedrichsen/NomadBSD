@@ -765,10 +765,13 @@ install_ports()
     eval popts=\${${pname}_OPTS}
     opts=$(port_opts "${popts}")
     if [ -d "patches/$p" ]; then
+      # Start empty, so that removed or renamed patches are not applied.
+      # EXTRA_PATCHES adds to the port's own patches in files/.
       patchdir="/tmp/nomadbsd-port-patches/$p"
+      rm -rf "${SYSDIR}${patchdir}" || bail
       mkdir -p "${SYSDIR}${patchdir}" || bail
       cp patches/$p/patch-* "${SYSDIR}${patchdir}/" || bail
-      opts="${opts} PATCHDIR=${patchdir}"
+      opts="${opts} EXTRA_PATCHES=${patchdir}"
     fi
     if [ "$p" = "net-mgmt/networkmgr" ]; then
       # Keep this patched package newer than the quarterly binary.
@@ -792,6 +795,7 @@ install_ports()
       make USE_PACKAGE_DEPENDS=1 BATCH=1 UNAME_r="${RELEASE}" ${opts} \
       clean deinstall install" || bail
   done
+  rm -rf "${SYSDIR}/tmp/nomadbsd-port-patches"
   # Lock all kernel module packages to prevent kernel version mismatch
   # problems when updating packages on CURRENT.
   if (echo ${RELEASE} | grep -q 'CURRENT'); then
