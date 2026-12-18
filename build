@@ -785,10 +785,15 @@ install_ports()
 {
   local opts v1 v2 patchdir=/tmp/nomadbsd-port-patches
   local makeconf=${patchdir}/make.conf
+  # Build in the chroot, not in the shared ports tree. Ports only clean the
+  # port they build, so work directories of dependencies built from source
+  # would otherwise survive "build clean" and mark them as installed in the
+  # next, empty chroot.
+  local wrkdir=/tmp/nomadbsd-ports-work
   mount_ports_tree
   mount_chroot_devfs
 
-  rm -rf "${SYSDIR}${patchdir}"
+  rm -rf "${SYSDIR}${patchdir}" "${SYSDIR}${wrkdir}"
   mkdir -p "${SYSDIR}${patchdir}" || bail
   write_port_make_conf ${patchdir} "${SYSDIR}${makeconf}"
   for p in ${PORTSLIST}; do
@@ -823,9 +828,10 @@ install_ports()
     printmsg "Building $p ..." >&2
     chroot "${SYSDIR}" sh -c "cd /usr/ports/$p && \
       make USE_PACKAGE_DEPENDS=1 BATCH=1 UNAME_r="${RELEASE}" \
-      __MAKE_CONF=${makeconf} ${opts} clean deinstall install" || bail
+      WRKDIRPREFIX=${wrkdir} __MAKE_CONF=${makeconf} ${opts} \
+      clean deinstall install" || bail
   done
-  rm -rf "${SYSDIR}${patchdir}"
+  rm -rf "${SYSDIR}${patchdir}" "${SYSDIR}${wrkdir}"
   # Lock all kernel module packages to prevent kernel version mismatch
   # problems when updating packages on CURRENT.
   if (echo ${RELEASE} | grep -q 'CURRENT'); then
