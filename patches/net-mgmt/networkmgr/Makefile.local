@@ -1,0 +1,4 @@
+# Keep the patched package newer than the unpatched quarterly binary.
+# The build stops if it is not, e.g. because the port sets PORTREVISION
+# itself, which overrides this value.
+PORTREVISION=	1

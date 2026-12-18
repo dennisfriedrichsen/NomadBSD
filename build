@@ -753,36 +753,66 @@ port_opts()
   }'
 }
 
+#
+# Write a make.conf for building PORTSLIST. For each port with a
+# patches/<origin> directory, it adds the patch-* files to EXTRA_PATCHES
+# (applied after the port's own patches in files/) and includes
+# patches/<origin>/Makefile.local, if present. The settings are scoped to the
+# port's directory: make variables given on the command line would also apply
+# to the dependencies the port builds from source.
+#
+write_port_make_conf()
+{
+  local p f patchdir=$1 conf=$2
+
+  echo '.sinclude "/etc/make.conf"' > "${conf}" || bail
+  for p in ${PORTSLIST}; do
+    [ -d "patches/$p" ] || continue
+    mkdir -p "${SYSDIR}${patchdir}/$p" || bail
+    echo ".if \${.CURDIR:M*/$p}" >> "${conf}"
+    for f in patches/$p/patch-*; do
+      [ -f "$f" ] || continue
+      cp "$f" "${SYSDIR}${patchdir}/$p/" || bail
+      echo "EXTRA_PATCHES+=${patchdir}/$p/${f##*/}" >> "${conf}"
+    done
+    [ -f "patches/$p/Makefile.local" ] && \
+      cat "patches/$p/Makefile.local" >> "${conf}"
+    echo ".endif" >> "${conf}"
+  done
+}
+
 install_ports()
 {
-  local opts patchdir
+  local opts v1 v2 patchdir=/tmp/nomadbsd-port-patches
+  local makeconf=${patchdir}/make.conf
   mount_ports_tree
   mount_chroot_devfs
 
+  rm -rf "${SYSDIR}${patchdir}"
+  mkdir -p "${SYSDIR}${patchdir}" || bail
+  write_port_make_conf ${patchdir} "${SYSDIR}${makeconf}"
   for p in ${PORTSLIST}; do
     printmsg "Checking whether $p is already installed"
     pname=$(echo $p | cut -d/ -f2 | tr '.-' '__')
     eval popts=\${${pname}_OPTS}
     opts=$(port_opts "${popts}")
     if [ -d "patches/$p" ]; then
-      # Start empty, so that removed or renamed patches are not applied.
-      # EXTRA_PATCHES adds to the port's own patches in files/.
-      patchdir="/tmp/nomadbsd-port-patches/$p"
-      rm -rf "${SYSDIR}${patchdir}" || bail
-      mkdir -p "${SYSDIR}${patchdir}" || bail
-      cp patches/$p/patch-* "${SYSDIR}${patchdir}/" || bail
-      opts="${opts} EXTRA_PATCHES=${patchdir}"
-    fi
-    if [ "$p" = "net-mgmt/networkmgr" ]; then
-      # Keep this patched package newer than the quarterly binary.
-      opts="${opts} PORTREVISION=1"
+      # pkg upgrade must not replace the patched package with the
+      # unpatched binary package of the same version.
+      v1=$(cd ${SYSDIR}/usr/ports/$p && make ${opts} -VPKGNAME)
+      v2=$(cd ${SYSDIR}/usr/ports/$p && \
+        make __MAKE_CONF="${SYSDIR}${makeconf}" ${opts} -VPKGNAME)
+      [ "$(pkg version -t $v2 $v1)" = '>' ] || \
+        bail "Patched $v2 is not newer than $v1. Raise PORTREVISION" \
+          "in patches/$p/Makefile.local, or check whether the port sets it."
     fi
     if pkg --chroot "${SYSDIR}" info --exists $p; then
       if check_port_opts $p "${popts}"; then
         # Port options not changed. Check whether the ports
         # version is newer than the installed version.
         p1=$(pkg --chroot "${SYSDIR}" info $p | head -1)
-        p2=$(cd ${SYSDIR}/usr/ports/$p && make ${opts} -VPKGNAME);
+        p2=$(cd ${SYSDIR}/usr/ports/$p && \
+          make __MAKE_CONF="${SYSDIR}${makeconf}" ${opts} -VPKGNAME);
         result=$(pkg version -t $p2 $p1)
         [ $result = '<' -o $result = '=' ] && continue
         printmsg "Building newer version from ports ..."
@@ -792,10 +822,10 @@ install_ports()
     fi
     printmsg "Building $p ..." >&2
     chroot "${SYSDIR}" sh -c "cd /usr/ports/$p && \
-      make USE_PACKAGE_DEPENDS=1 BATCH=1 UNAME_r="${RELEASE}" ${opts} \
-      clean deinstall install" || bail
+      make USE_PACKAGE_DEPENDS=1 BATCH=1 UNAME_r="${RELEASE}" \
+      __MAKE_CONF=${makeconf} ${opts} clean deinstall install" || bail
   done
-  rm -rf "${SYSDIR}/tmp/nomadbsd-port-patches"
+  rm -rf "${SYSDIR}${patchdir}"
   # Lock all kernel module packages to prevent kernel version mismatch
   # problems when updating packages on CURRENT.
   if (echo ${RELEASE} | grep -q 'CURRENT'); then
